@@ -1,0 +1,47 @@
+services:
+  # 1. Simulates Azure SQL Database & Fabric T-SQL Warehouse Engine
+  azure-sql-db:
+    image: mcr.microsoft.com/mssql/azure-sql-db-server:latest
+    container_name: dp600-azure-sqldb
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "FabricLabPassword123!"
+    ports:
+      - "1433:1433"
+    volumes:
+      - azuresql_data:/var/opt/mssql
+    restart: unless-stopped
+
+  # 2. Simulates OneLake (ADLS Gen2 / S3-compatible object storage for Delta Parquet)
+  onelake-sim:
+    image: chainguard/minio:latest
+    container_name: dp600-onelake
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: "fabricadmin"
+      MINIO_ROOT_PASSWORD: "FabricLabPassword123!"
+    ports:
+      - "9000:9000"   # S3 API endpoint
+      - "9001:9001"   # Web UI Console
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+  # 3. Simulates Fabric Notebooks (PySpark + Delta Lake engine)
+  fabric-notebook-sim:
+    image: quay.io/jupyter/pyspark-notebook:latest
+    container_name: dp600-spark-notebook
+    environment:
+      JUPYTER_TOKEN: "dp600"
+    ports:
+      - "8888:8888"   # JupyterLab UI
+      - "4040:4040"   # Spark UI
+    volumes:
+      - ./notebooks:/home/jovyan/work
+    depends_on:
+      - onelake-sim
+    restart: unless-stopped
+
+volumes:
+  azuresql_data:
+  minio_data:
