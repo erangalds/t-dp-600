@@ -252,6 +252,80 @@ PBI_visualize
 
 ![Q13](/question-images/q1-50/13.png)
 
+### 1. Extracted Question Summary
+
+* **Scenario:** You are the administrator of a Fabric workspace containing a lakehouse named `Lakehouse1`, which holds three tables:
+* `Table1`: A Delta table created by using a shortcut
+* `Table2`: An external table created by using Spark
+* `Table3`: A managed table
+
+
+* **Action:** You plan to connect to `Lakehouse1` by using its **SQL analytics endpoint** (`SQL endpoint`).
+* **Question:** What will you be able to do after connecting to `Lakehouse1`?
+* **Options:**
+* **A.** Read `Table3`.
+* **B.** Update the data `Table3`.
+* **C.** Read `Table2`.
+* **D.** Update the data in `Table1`.
+
+
+* **Visible Answer Key / Highlight in Screenshot:** Option **A** (`Read Table3.`) is boxed in red, and `Answer: A` is displayed at the bottom.
+
+---
+
+### 2. Correct Answer & Verification
+
+* **Correct Answer:** **A: Read `Table3`.**
+* **Verification:** Both the red selection box and the displayed answer key (**A**) are **correct**. Connecting to a Lakehouse via its **SQL analytics endpoint** enforces two strict rules on DP-600:
+1. **Read-Only Access:** The Lakehouse SQL analytics endpoint operates strictly in **read-only mode** (`SELECT` queries, views, inline TVFs, and security policies)—you cannot run `INSERT`, `UPDATE`, or `DELETE` statements against any table (`Table1`, `Table2`, or `Table3`) through the SQL analytics endpoint.
+2. **Managed Delta Tables vs. External Spark Tables:** The SQL analytics endpoint automatically discovers and exposes **managed Delta tables** in the `/Tables` directory (`Table3`) and Delta shortcuts in `/Tables` (`Table1`) for read-only T-SQL queries. By contrast, **external/unmanaged Spark tables** (created via Spark `CREATE TABLE ... LOCATION ...` pointing outside the managed `/Tables` folder, such as `/Files` or external paths) are **not exposed** in the SQL analytics endpoint.
+
+
+
+---
+
+### 3. Official Microsoft Justification
+
+* **Lakehouse SQL Analytics Endpoint Capabilities & Limitations (Prepare Data / Data Exploration Domain):**
+1. **Read-Only T-SQL Surface (`Read Table3` — `A`):**
+* Every Fabric Lakehouse auto-provisions a **SQL analytics endpoint** backed by the Polaris engine that automatically syncs Delta tables stored in the Lakehouse's `/Tables` directory (`Table3` — a managed Delta table).
+* Because the SQL analytics endpoint is strictly **read-only**, users can execute `SELECT` queries against `Table3` (as well as `Table1`, the Delta shortcut in `/Tables`), but cannot modify data.
+
+
+2. **Exclusion of Spark External Tables (`Table2`):**
+* In Microsoft Fabric, unmanaged/external tables created in Spark (tables pointing to external locations or `/Files` rather than managed `/Tables` folders) are registered only in the Spark metastore and are **not** surfaced in the Lakehouse SQL analytics endpoint.
+
+
+
+
+
+---
+
+### 4. Distractor Analysis (Why Others Are Wrong)
+
+* **B. Update the data `Table3`:** The Lakehouse SQL analytics endpoint is **read-only**—DML write operations (`UPDATE`, `INSERT`, `DELETE`, `MERGE`) are not supported through the SQL endpoint; modifying `Table3` must be done through Apache Spark, Dataflows Gen2, or Data Pipelines.
+* **C. Read `Table2`:** `Table2` is an **external (unmanaged) table created by using Spark**. External Spark tables are accessible from Fabric Spark notebooks/jobs, but they are **not** exposed or queryable through the Lakehouse SQL analytics endpoint.
+* **D. Update the data in `Table1`:** Fails for two reasons: (1) the SQL analytics endpoint is read-only and does not permit `UPDATE` statements on any table, and (2) OneLake shortcuts in the SQL analytics endpoint are read-only pointers.
+
+---
+
+### 5. Lakehouse Table Types vs. SQL Analytics Endpoint Access (DP-600 Quick Reference)
+
+| Table in `Lakehouse1` | Table Type | Visible in SQL Analytics Endpoint? | Allowed Operations via SQL Endpoint |
+| --- | --- | --- | --- |
+| **`Table1`** | Delta shortcut (in `/Tables`) | **Yes** | **Read-only (`SELECT`)** (`D` fails because `UPDATE` is unsupported) |
+| **`Table2`** | External Spark table | **No** (Spark metastore only) | **None** (`C` fails — not exposed in SQL endpoint) |
+| **`Table3`** | Managed Delta table (in `/Tables`) | **Yes** | **Read-only (`SELECT`)** (**`A` is correct**; `B` fails because `UPDATE` is unsupported) |
+
+---
+
+### 6. Exam Keyword / Trap Alert
+
+* **Trigger Phrases:** *"connect to Lakehouse1 by using its SQL endpoint"* + *"Table1: A Delta table created by using a shortcut"* + *"Table2: An external table created by using Spark"* + *"Table3: A managed table"*.
+* **SQL Endpoint Table Rule on DP-600:**
+* **SQL endpoint = Read-only (`SELECT` only, never `UPDATE`/`INSERT`/`DELETE`)**.
+* **Managed Delta tables (`Table3`) and `/Tables` Delta shortcuts (`Table1`)** can be **read** (`SELECT`), whereas **external Spark tables (`Table2`)** are invisible to the SQL endpoint—leaving **A (`Read Table3.`)** as the only valid action.
+
 **Yes—that is exactly what a Managed Table is.**
 
 When you create a table normally in a Microsoft Fabric Lakehouse (using a Spark `CREATE TABLE` without a `LOCATION` clause, `df.write.saveAsTable("my_table")`, Dataflows Gen2, or a Copy Data pipeline), Fabric creates a **Managed Table**.
@@ -2621,57 +2695,60 @@ display(df_resident)
 
 ### 1. Extracted Question Summary
 
-* **Scenario:** You are given a source relational ER diagram with five tables:
-* **`OrderItem`** (Fact candidate): Primary Key = `OrderItemID`; foreign keys = `OrderDate`, `CompanyID`, `ProductID`, `CustomerID`.
-* **`Date`**: Primary Key = `Date`.
-* **`Product`**: Composite Primary Key = `(CompanyID, ProductID)`.
-* **`Customer`**: Composite Primary Key = `(CompanyID, CustomerID)`.
-* **`Company`**: Primary Key = `CompanyID` (connected via 1-to-many relationships to `Product`, `Customer`, and `OrderItem`).
+* **Scenario:** You have a Fabric tenant containing a semantic model named `Model1` in **Import mode**. `Model1` contains a table named `Orders` with **100 million rows** and the following fields:
+* `OrderID` (`Integer`) — Column imported from the source
+* `OrderDateTime` (`Date/Time`) — Column imported from the source
+* `Quantity` (`Integer`) — Column imported from the source
+* `Price` (`Decimal`) — Column imported from the source
+* `TotalSalesAmount` (`Decimal`) — Calculated column that multiplies `Quantity` and `Price`
+* `TotalQuantity` (`Integer`) — Measure
 
 
-* **Requirement:** Create a dimensional data model that enables the analysis of order items by **date, product, and customer**.
-* **Question Type:** Hotspot / Drop-down completion:
-* **Dropdown 1:** *The relationship between OrderItem and Product must be based on:*
-* `The ProductID column`
-* `Both the CompanyID and the ProductID columns`
-* `A new key that combines the CompanyID and ProductID columns`
+* **Goal:** Reduce the **memory used by `Model1**` and the **time it takes to refresh the model**.
+* **Question:** Which **two** actions should you perform? (Each correct answer presents part of the solution.)
+* **Options:**
+* **A.** Split `OrderDateTime` into separate date and time columns.
+* **B.** Replace `TotalQuantity` with a calculated column.
+* **C.** Convert `Quantity` into the Text data type.
+* **D.** Replace `TotalSalesAmount` with a measure.
 
 
-* **Dropdown 2:** *The Company entity must be:*
-* `Omitted`
-* `Denormalized into the Product entity only`
-* `Denormalized into the Customer and Product entities`
-
-
-
-
-
-
-* **Visible Answer Key / Highlight in Screenshot:** None visible (both dropdown menus are expanded showing all choices without a red highlight box).
+* **Visible Answer Key / Highlight in Screenshot:** Options **A** and **D** are boxed in red, and `Answer: AD` is displayed at the bottom.
 
 
 
 ---
 
-### 2. Correct Answer
+### 2. Correct Answer & Verification
 
-* **Dropdown 1 (Relationship between OrderItem and Product):** `A new key that combines the CompanyID and ProductID columns`
-* **Dropdown 2 (The Company entity must be):** `Omitted`
+* **Correct Answers:** **A** and **D** (`AD`)
+
+
+* **A:** Split `OrderDateTime` into separate date and time columns.
+* **D:** Replace `TotalSalesAmount` with a measure.
+
+
+* **Verification:** Both the red selection boxes and the displayed answer key (**AD**) are **correct**. In a 100-million-row **Import** semantic model powered by the **VertiPaq** columnar engine, memory consumption and refresh time are governed primarily by **column cardinality** (number of unique values) and **materialized calculated columns**:
+
+
+1. **Splitting `OrderDateTime` (`A`) dramatically cuts cardinality:** A combined `Date/Time` column across 100 million orders has near-unique timestamp values (up to tens of millions of distinct values), requiring a massive VertiPaq dictionary and poor run-length compression. Splitting it into a **Date** column (only ~365 unique values per year) and a **Time** column (at most 86,400 seconds per day, or 1,440 minutes) slashes unique value counts by orders of magnitude, shrinking both memory footprint and refresh dictionary-encoding time.
+2. **Replacing `TotalSalesAmount` with a measure (`D`) eliminates row-by-row materialization:** A DAX **calculated column** (`Quantity * Price`) on a 100-million-row table is physically computed during every model refresh and stored in RAM for all 100 million rows—and because `Quantity * Price` produces high-cardinality decimal values, it consumes substantial VertiPaq memory and lengthens refresh duration. Replacing it with a `SUMX(Orders, Orders[Quantity] * Orders[Price])` **measure** evaluates dynamically at query time with **zero** storage footprint and **zero** refresh overhead.
+
+
 
 ---
 
 ### 3. Official Microsoft Justification
 
-* **Composite Keys & Single-Column Relationships in Power BI / Fabric Semantic Models (Prepare Data / Implement and Manage Semantic Models Domains):** According to Microsoft's official Power BI data modeling guidance (*Model relationships in Power BI Desktop* and *Understand star schema and the importance for Power BI*):
-1. **Single-Column Relationship Requirement (`A new key that combines the CompanyID and ProductID columns`):**
-* In the source diagram, `Product` has a **composite primary key** consisting of **two** columns: `CompanyID` and `ProductID` (meaning `ProductID` alone is not unique across companies—e.g., Company A and Company B can both have `ProductID = 100`).
-* Power BI / Analysis Services semantic model relationships **only support a single column** on each side of a relationship—multi-column composite keys are not natively supported in model relationships.
-* Therefore, you must create a **new combined key** (a surrogate key or concatenated composite key column such as `CompanyID-ProductID`) in both `OrderItem` and `Product` to establish a valid **one-to-many (`1:*`)** relationship.
+* **VertiPaq Data Reduction & Semantic Model Optimization (Design and Build Semantic Models / Optimize Performance Domain):**
+1. **Reduce Column Cardinality (`Split OrderDateTime` — `A`):**
+* VertiPaq compresses columns using dictionary encoding and Run-Length Encoding (RLE). High-cardinality columns (such as `OrderID` or combined `Date/Time` timestamps) bloat dictionary tables and prevent effective RLE compression.
+* Separating `Date/Time` into discrete `Date` and `Time` columns (or dropping the `Time` column if unneeded) is a standard Microsoft-recommended VertiPaq modeling pattern to reduce model size and speed up refresh processing.
 
 
-2. **Star Schema Simplification (`Omitted`):**
-* In the source OLTP diagram, `Company` sits in a snowflake/circular relationship path (`Company` → `Product`, `Company` → `Customer`, and `Company` → `OrderItem`), which would introduce **ambiguous filter paths** in a Power BI semantic model.
-* More importantly, the prompt explicitly defines the reporting grain and scope: *"enable the analysis of order items by **date, product, and customer**"* (it does **not** ask to analyze by Company). Following star-schema best practices, unused entities that create snowflake/ambiguous relationship loops should be **omitted** from the dimensional model (or, if Company attributes were ever needed, flattened/denormalized into dimensions—which is not requested here).
+2. **Avoid Row-Level Calculated Columns (`Replace TotalSalesAmount with a measure` — `D`):**
+* Calculated columns are materialized into the VertiPaq in-memory store during data refresh and do not compress as efficiently as native source columns.
+* Replacing row-level arithmetic calculated columns (`TotalSalesAmount = Orders[Quantity] * Orders[Price]`) with an iterator measure (`TotalSalesAmount = SUMX(Orders, Orders[Quantity] * Orders[Price])`) frees the memory occupied by all 100 million materialized values and removes the calculation step from refresh.
 
 
 
@@ -2681,20 +2758,27 @@ display(df_resident)
 
 ### 4. Distractor Analysis (Why Others Are Wrong)
 
-* **Dropdown 1 — `The ProductID column`:** Incorrect because `Product` has a composite primary key (`CompanyID` + `ProductID`). `ProductID` by itself is not guaranteed to be unique in `Product`, which would fail a `1:*` relationship validation or create an unintended many-to-many join across companies.
-* **Dropdown 1 — `Both the CompanyID and the ProductID columns`:** Incorrect because Power BI / Tabular semantic models do not support multi-column composite relationships; each relationship can only bind one column from the dimension table to one column from the fact table.
-* **Dropdown 2 — `Denormalized into the Product entity only`:** Incorrect because `Company` is also part of `Customer`'s composite key and `OrderItem`, and more fundamentally, the prompt specifies analysis only by **date, product, and customer**—no `Company` attributes are required in the model.
-* **Dropdown 2 — `Denormalized into the Customer and Product entities`:** Incorrect because the requirements do not ask for Company-level analysis, and keeping `CompanyID` columns exposed across multiple dimensions/facts isn't needed once composite surrogate/combined keys are built for `Product` and `Customer`.
+* **B. Replace `TotalQuantity` with a calculated column:** The exact opposite of best practice—`TotalQuantity` is already a **measure** (which consumes zero RAM and zero refresh time). Converting it into a calculated column would materialize 100 million duplicate aggregate values in memory and slow down refresh.
+* **C. Convert `Quantity` into the Text data type:** Hurts both memory and refresh performance—VertiPaq stores integers natively using compact value encoding, whereas converting integers to `Text` forces VertiPaq to build a string dictionary and hashes, increasing memory usage and slowing down numeric aggregations (`SUM`).
 
 ---
 
-### 5. Exam Keyword / Trap Alert
+### 5. VertiPaq Memory & Refresh Optimization Cheat Sheet (DP-600)
 
-* **Trigger Phrases:** *"The primary keys of the tables are indicated by a key symbol"* (showing two keys on `Product` and `Customer`) and *"enable the analysis of order items by date, product, and customer"*.
+| Modeling Change on a Large Import Table (100M Rows) | Effect on Memory (RAM) | Effect on Refresh Duration | Why? |
+| --- | --- | --- | --- |
+| **Split `Date/Time` into `Date` + `Time` (`A`)** | **Decreases** | **Decreases** | Replaces millions of unique timestamps with two low-cardinality columns |
+| **Replace calculated column with a measure (`D`)** | **Decreases** | **Decreases** | Eliminates 100M materialized values in RAM and skips refresh-time row evaluation |
+| **Replace a measure with a calculated column (`B`)** | Increases | Increases | Materializes 100M extra values into VertiPaq memory on every refresh |
+| **Convert `Integer` column to `Text` (`C`)** | Increases | Increases | Replaces compact native integer value-encoding with string dictionary overhead |
 
+---
 
-* **Common Exam Trap:** Always look closely at the **key icons** in ER diagram questions on DP-600! When a dimension table shows **two key symbols** (`CompanyID` and `ProductID`), Power BI cannot join on both columns directly—you must combine them into a **single new key column** (or generate a surrogate key in Power Query / ETL). Similarly, check the exact list of required analysis dimensions (*date, product, and customer*) to spot unrequested snowflake tables (`Company`) that should be **omitted**.
+### 6. Exam Keyword / Trap Alert
 
+* **Trigger Phrases:** *"Import mode"* + *"100 million rows"* + *"reduce the memory used by Model1 and the time it takes to refresh the model"* + *"Date/Time"* + *"Calculated column"*.
+* **VertiPaq Optimization Rule on DP-600:**
+* Always look for two classic fixes on large Import tables: **(1) Split `Date/Time` columns** to cut cardinality (**Option A**) and **(2) Replace arithmetic calculated columns with measures** (**Option D**).
 
 ## Q33
 
@@ -2702,57 +2786,46 @@ display(df_resident)
 
 ### 1. Extracted Question Summary
 
-* **Scenario:** You are given a source relational ER diagram with five tables:
-* **`OrderItem`** (Fact candidate): Primary Key = `OrderItemID`; foreign keys = `OrderDate`, `CompanyID`, `ProductID`, `CustomerID`.
-* **`Date`**: Primary Key = `Date`.
-* **`Product`**: Composite Primary Key = `(CompanyID, ProductID)`.
-* **`Customer`**: Composite Primary Key = `(CompanyID, CustomerID)`.
-* **`Company`**: Primary Key = `CompanyID` (connected via 1-to-many relationships to `Product`, `Customer`, and `OrderItem`).
+* **Scenario:** You have a Fabric tenant that contains a semantic model.
+* **Goal:** Prevent report creators from populating visuals by using **implicit measures**.
+* **Question:** What are **two** tools that you can use to achieve the goal? (Each correct answer presents a complete solution.)
+* **Options:**
+* **A.** Microsoft Power BI Desktop
+* **B.** Tabular Editor
+* **C.** Microsoft SQL Server Management Studio (SSMS)
+* **D.** DAX Studio
 
 
-* **Requirement:** Create a dimensional data model that enables the analysis of order items by **date, product, and customer**.
-* **Question Type:** Hotspot / Drop-down completion:
-* **Dropdown 1:** *The relationship between OrderItem and Product must be based on:*
-* `The ProductID column`
-* `Both the CompanyID and the ProductID columns`
-* `A new key that combines the CompanyID and ProductID columns`
-
-
-* **Dropdown 2:** *The Company entity must be:*
-* `Omitted`
-* `Denormalized into the Product entity only`
-* `Denormalized into the Customer and Product entities`
-
-
-
-
-
-
-* **Visible Answer Key / Highlight in Screenshot:** None visible (both dropdown menus are expanded showing all choices without a red highlight box).
+* **Visible Answer Key / Highlight in Screenshot:** Options **A** and **B** are boxed in red, and `Answer: AB` is displayed at the bottom.
 
 
 
 ---
 
-### 2. Correct Answer
+### 2. Correct Answer & Verification
 
-* **Dropdown 1 (Relationship between OrderItem and Product):** `A new key that combines the CompanyID and ProductID columns`
-* **Dropdown 2 (The Company entity must be):** `Omitted`
+* **Correct Answers:** **A** and **B** (`AB`)
+* **A:** Microsoft Power BI Desktop
+* **B:** Tabular Editor
+
+
+* **Verification:** Both the red selection boxes and the displayed answer key (**AB**) are **correct**. Preventing report creators from dragging raw numeric/text columns into visuals to auto-aggregate them (**implicit measures**) is controlled at the semantic model metadata level by setting the model-level property **`DiscourageImplicitMeasures = true`** (which is also toggled automatically when you create a **Calculation Group** in the semantic model). Both **Microsoft Power BI Desktop** and **Tabular Editor** can edit the Tabular Object Model (TOM) metadata of a Fabric semantic model to set this property or add a calculation group.
+
+
 
 ---
 
 ### 3. Official Microsoft Justification
 
-* **Composite Keys & Single-Column Relationships in Power BI / Fabric Semantic Models (Prepare Data / Implement and Manage Semantic Models Domains):** According to Microsoft's official Power BI data modeling guidance (*Model relationships in Power BI Desktop* and *Understand star schema and the importance for Power BI*):
-1. **Single-Column Relationship Requirement (`A new key that combines the CompanyID and ProductID columns`):**
-* In the source diagram, `Product` has a **composite primary key** consisting of **two** columns: `CompanyID` and `ProductID` (meaning `ProductID` alone is not unique across companies—e.g., Company A and Company B can both have `ProductID = 100`).
-* Power BI / Analysis Services semantic model relationships **only support a single column** on each side of a relationship—multi-column composite keys are not natively supported in model relationships.
-* Therefore, you must create a **new combined key** (a surrogate key or concatenated composite key column such as `CompanyID-ProductID`) in both `OrderItem` and `Product` to establish a valid **one-to-many (`1:*`)** relationship.
+* **Disabling Implicit Measures in a Semantic Model (`DiscourageImplicitMeasures` — Design and Build Semantic Models Domain):**
+1. **Microsoft Power BI Desktop (`A`):**
+* In **Power BI Desktop** (Model view), creating a **Calculation Group** (which is natively supported in the Model explorer UI) automatically sets the semantic model's **`DiscourageImplicitMeasures`** property to `True`, forcing report authors to use explicit DAX measures rather than dragging raw columns onto visual field wells for automatic `Sum`/`Average`/`Count` aggregation.
+* In addition, you can set column **Summarization** (`Summarize by`) to **Don't summarize** directly inside Power BI Desktop's Properties pane.
 
 
-2. **Star Schema Simplification (`Omitted`):**
-* In the source OLTP diagram, `Company` sits in a snowflake/circular relationship path (`Company` → `Product`, `Company` → `Customer`, and `Company` → `OrderItem`), which would introduce **ambiguous filter paths** in a Power BI semantic model.
-* More importantly, the prompt explicitly defines the reporting grain and scope: *"enable the analysis of order items by **date, product, and customer**"* (it does **not** ask to analyze by Company). Following star-schema best practices, unused entities that create snowflake/ambiguous relationship loops should be **omitted** from the dimensional model (or, if Company attributes were ever needed, flattened/denormalized into dimensions—which is not requested here).
+2. **Tabular Editor (`B`):**
+* **Tabular Editor** (connecting either to a local PBIX/PBIP model or directly to a published Fabric semantic model via the **XMLA read-write endpoint**) exposes the full Tabular Object Model (TOM) tree.
+* In Tabular Editor, you can select the **Model** root object in the TOM Explorer and directly set **`Discourage Implicit Measures = True`** (under Options) or create a **Calculation Group**, then save the metadata change back to the Fabric semantic model.
 
 
 
@@ -2762,20 +2835,27 @@ display(df_resident)
 
 ### 4. Distractor Analysis (Why Others Are Wrong)
 
-* **Dropdown 1 — `The ProductID column`:** Incorrect because `Product` has a composite primary key (`CompanyID` + `ProductID`). `ProductID` by itself is not guaranteed to be unique in `Product`, which would fail a `1:*` relationship validation or create an unintended many-to-many join across companies.
-* **Dropdown 1 — `Both the CompanyID and the ProductID columns`:** Incorrect because Power BI / Tabular semantic models do not support multi-column composite relationships; each relationship can only bind one column from the dimension table to one column from the fact table.
-* **Dropdown 2 — `Denormalized into the Product entity only`:** Incorrect because `Company` is also part of `Customer`'s composite key and `OrderItem`, and more fundamentally, the prompt specifies analysis only by **date, product, and customer**—no `Company` attributes are required in the model.
-* **Dropdown 2 — `Denormalized into the Customer and Product entities`:** Incorrect because the requirements do not ask for Company-level analysis, and keeping `CompanyID` columns exposed across multiple dimensions/facts isn't needed once composite surrogate/combined keys are built for `Product` and `Customer`.
+* **C. Microsoft SQL Server Management Studio (SSMS):** While SSMS can connect to Analysis Services / XMLA endpoints to browse objects, run XMLA/TMSL scripts, or manage partitions/roles, it does not provide a graphical TOM property editor for semantic model authoring or configuring `DiscourageImplicitMeasures` / calculation groups in the way Power BI Desktop and Tabular Editor do.
+* **D. DAX Studio:** DAX Studio is a **read-only diagnostic, query-authoring, and performance-profiling tool** (Server Timings, Query Plan, VertiPaq Analyzer). It cannot edit or save Tabular Object Model (TOM) metadata properties (such as `DiscourageImplicitMeasures`) back to a semantic model.
 
 ---
 
-### 5. Exam Keyword / Trap Alert
+### 5. Semantic Model Tooling Capabilities (DP-600 Quick Reference)
 
-* **Trigger Phrases:** *"The primary keys of the tables are indicated by a key symbol"* (showing two keys on `Product` and `Customer`) and *"enable the analysis of order items by date, product, and customer"*.
+| Tool | Can Edit TOM Metadata (`DiscourageImplicitMeasures` / Calc Groups)? | Primary Role in DP-600 |
+| --- | --- | --- |
+| **Microsoft Power BI Desktop (`A`)** | **Yes** | Core authoring IDE for semantic models, relationships, DAX measures, calculation groups, and reports |
+| **Tabular Editor (`B`)** | **Yes** (via TOM / XMLA read-write) | External TOM metadata editor for calculation groups, `DiscourageImplicitMeasures`, perspectives, and batch DAX scripting |
+| **SSMS (`C`)** | No (not a semantic model authoring tool) | Administrative XMLA/TMSL scripting, processing/refreshing partitions, and SQL Server / Warehouse management |
+| **DAX Studio (`D`)** | No (read-only query & profiling tool) | Writing/testing DAX queries, inspecting Storage Engine vs. Formula Engine timings, and analyzing VertiPaq memory |
 
+---
 
-* **Common Exam Trap:** Always look closely at the **key icons** in ER diagram questions on DP-600! When a dimension table shows **two key symbols** (`CompanyID` and `ProductID`), Power BI cannot join on both columns directly—you must combine them into a **single new key column** (or generate a surrogate key in Power Query / ETL). Similarly, check the exact list of required analysis dimensions (*date, product, and customer*) to spot unrequested snowflake tables (`Company`) that should be **omitted**.
+### 6. Exam Keyword / Trap Alert
 
+* **Trigger Phrases:** *"prevent report creators from populating visuals by using implicit measures"* + *"two tools that you can use"*.
+* **Semantic Model Tooling Rule on DP-600:**
+* Any requirement that modifies **semantic model metadata** (`DiscourageImplicitMeasures`, calculation groups, translations, perspectives) points to **Microsoft Power BI Desktop** (**A**) and **Tabular Editor** (**B**)—never **DAX Studio** (profiling/querying only) or **SSMS**.
 
 ## Q34
 
