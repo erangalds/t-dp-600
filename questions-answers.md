@@ -4397,6 +4397,154 @@ in
 
 * **Common Exam Trap:** Candidates frequently recognize `NativeQuery` but accidentally pair it with `Table` (`Table.NativeQuery`—which does not exist) instead of **`Value`** (`Value.NativeQuery`). Memorize the exact signature: **`Value.NativeQuery(Database, "...", null, [EnableFolding = true])`**.
 
+
+When you pass `[EnableFolding = true]` to `Value.NativeQuery`, Power Query does not parse your SQL string to splice new `WHERE` or `GROUP BY` clauses into the middle of it. Instead, it treats your SQL string as a black box and wraps it inside an outer derived table (subquery) whenever you add downstream Power Query UI steps.
+
+```sql
+-- How Power Query folds downstream steps onto your native query:
+SELECT *
+FROM (
+    <YOUR_NATIVE_SQL_QUERY_HERE>
+) AS [_]
+WHERE [_].[Region] = 'West'
+
+```
+
+Because SQL Server and Azure SQL Database enforce strict T-SQL rules on what is allowed inside `FROM (...) AS [_]`, any native SQL statement that cannot legally sit inside a derived table will either fail at runtime with a SQL syntax error or fall back to local evaluation in the Mashup engine.
+
+---
+
+### 1. Valid vs. Invalid Native Queries for `[EnableFolding = true]`
+
+#### Example 1: Top-Level `ORDER BY` (The Most Common Trap)
+
+In T-SQL, a derived table (`SELECT * FROM (SELECT ... ORDER BY ...)`) is invalid unless `TOP`, `OFFSET/FETCH`, or `FOR XML` is also specified, because relational sets have no guaranteed physical ordering.
+
+* **Fails when folded:**
+```powerquery
+Source = Value.NativeQuery(
+    DB,
+    "SELECT OrderID, OrderDate, Amount FROM dbo.Orders ORDER BY OrderDate DESC",
+    null,
+    [EnableFolding = true]
+),
+Filtered = Table.SelectRows(Source, each [Amount] > 500)
+
+```
+
+
+* **Generated T-SQL sent to Azure SQL (Syntax Error):**
+```sql
+SELECT *
+FROM (
+    SELECT OrderID, OrderDate, Amount FROM dbo.Orders ORDER BY OrderDate DESC
+) AS [_]
+WHERE [_].[Amount] > 500
+-- SQL Server Error 1033: "The ORDER BY clause is invalid in views, inline functions, derived tables, subqueries..."
+
+```
+
+
+
+
+* **Fix:** Remove `ORDER BY` from the native query and apply sorting as a Power Query step (`Table.Sort`) after filtering—or include `TOP (100) PERCENT` if required.
+
+---
+
+#### Example 2: Procedural T-SQL (`DECLARE`, Variables, Temp Tables, Stored Procedures)
+
+A derived table can only wrap a single declarative `SELECT` statement—never procedural batches, variable declarations, `#temp` tables, or `EXEC` calls.
+
+* **Fails when folded:**
+```powerquery
+Source = Value.NativeQuery(
+    DB,
+    "DECLARE @Cutoff DATE = '2026-01-01';
+     SELECT OrderID, Amount FROM dbo.Orders WHERE OrderDate >= @Cutoff;",
+    null,
+    [EnableFolding = true]
+),
+Grouped = Table.Group(Source, {"OrderID"}, {{"Total", each List.Sum([Amount]), type number}})
+
+```
+
+
+* **Why it breaks:** Putting `DECLARE @Cutoff...` inside `SELECT * FROM (DECLARE ...) AS [_]` is invalid T-SQL syntax. The same applies to `SELECT ... INTO #TempTable` or `EXEC dbo.usp_GetOrders`.
+
+
+* **Fix:** Pass parameters using Power Query's third argument (`parameters`) instead of `DECLARE` statements:
+```powerquery
+Source = Value.NativeQuery(
+    DB,
+    "SELECT OrderID, Amount FROM dbo.Orders WHERE OrderDate >= @Cutoff",
+    [Cutoff = #date(2026, 1, 1)],
+    [EnableFolding = true]
+)
+
+```
+
+
+Power Query parameterizes `@Cutoff` cleanly at the RPC/command level while keeping the SQL body a pure `SELECT` statement that can be wrapped in a subquery.
+
+---
+
+#### Example 3: Common Table Expressions (`WITH` Clause)
+
+In T-SQL, a CTE (`WITH MyCTE AS (...) SELECT ...`) **cannot** be nested directly inside another derived table (`SELECT * FROM (WITH MyCTE AS (...) SELECT ...) AS [_]`).
+
+* **Fails when folded:**
+```powerquery
+Source = Value.NativeQuery(
+    DB,
+    "WITH RecentOrders AS (
+         SELECT CustomerID, Amount FROM dbo.Orders WHERE OrderYear = 2026
+     )
+     SELECT CustomerID, Amount FROM RecentOrders",
+    null,
+    [EnableFolding = true]
+),
+Filtered = Table.SelectRows(Source, each [Amount] > 100)
+
+```
+
+
+* **Generated T-SQL (Syntax Error):**
+```sql
+SELECT *
+FROM (
+    WITH RecentOrders AS (...) SELECT CustomerID, Amount FROM RecentOrders
+) AS [_]
+WHERE [_].[Amount] > 100
+-- SQL Server Error 156: "Incorrect syntax near the keyword 'WITH'."
+
+```
+
+
+
+
+* **Fix:** Rewrite the CTE as an inline subquery inside the `FROM` clause (or move the logic into a database `VIEW` and query the view directly).
+
+---
+
+#### Example 4: Trailing Semicolons (`;`) and Duplicate Column Names
+
+Two subtle syntax details also break derived-table wrapping:
+
+1. **Trailing Semicolon:** If your query ends with `;` (`SELECT * FROM dbo.Orders;`), wrapping it produces `SELECT * FROM (SELECT * FROM dbo.Orders;) AS [_]`, which triggers a T-SQL syntax error near `;`.
+2. **Ambiguous / Duplicate Column Names:** If a join in your native query returns two columns with the same name (`SELECT a.ID, b.ID FROM TableA a JOIN TableB b ON ...`), SQL Server allows it at the top level, but wrapping it in `FROM (...) AS [_]` fails with *"The column 'ID' was specified multiple times for '_'"*. Always alias columns uniquely (`SELECT a.ID AS OrderID, b.ID AS CustomerID`).
+
+---
+
+### 2. Summary Checklist for Safe Native Query Folding
+
+| Native SQL Construct | Works in `FROM (...) AS [_]`? | How to Make It Fold |
+| --- | --- | --- |
+| Plain `SELECT ... FROM ... JOIN ... WHERE ...` | **Yes** | Keep column aliases unique and omit trailing `;` |
+| Parameterized `SELECT` via `Value.NativeQuery` 3rd arg | **Yes** | Pass `[Param = value]` in the `parameters` record |
+| `ORDER BY` without `TOP` / `OFFSET` | No | Move sorting to a downstream `Table.Sort` step in Power Query |
+| `WITH` (CTE) | No | Convert to a nested subquery or a SQL `VIEW` |
+| `DECLARE`, `#temp` tables, `EXEC StoredProc` | No | Replace `DECLARE` with M `parameters`; pre-stage complex logic in a `VIEW` |
+
 Here is a concrete end-to-end walkthrough showing what happens under the hood on Azure SQL Database when you add Power Query UI transformations *after* `Value.NativeQuery`—comparing `[EnableFolding = true]` against leaving it out.
 
 ---
