@@ -4663,6 +4663,91 @@ Because Power Query folds subsequent steps by **nesting your native SQL inside `
 
 ![Q48](/question-images/q1-50/48.png)
 
+### 1. Extracted Question Summary
+
+* **Scenario:** You have a Fabric tenant containing a lakehouse named `Lakehouse1`. Readings from 100 IoT devices are appended to a Delta table in `Lakehouse1` (each set of readings is ~25 KB; ~10 GB of data is received daily). All table and `SparkSession` settings are at their defaults. Queries are slow to execute, and the lakehouse storage contains data and log files that are no longer used.
+* **Requirements:**
+1. **Remove the files** that are no longer used.
+2. **Combine small files** into larger files with a **target size of 1 GB per file**.
+
+
+* **Draggable Actions:**
+* `Set the autoCompact table setting.`
+* `Set the optimizeWrite table setting.`
+* `Run the VACUUM command on a schedule.`
+* `Set the autoCompact SparkSession setting.`
+* `Run the OPTIMIZE command on a schedule.`
+* `Set the parallelDelete SparkSession setting.`
+
+
+* **Visible Answer Key / Highlight in Screenshot:**
+* **Remove the files:** `Run the VACUUM command on a schedule.`
+* **Combine the files:** `Run the OPTIMIZE command on a schedule.`
+
+
+
+
+
+---
+
+### 2. Correct Answer & Verification
+
+* **Remove the files:** **`Run the VACUUM command on a schedule.`**
+* **Combine the files:** **`Run the OPTIMIZE command on a schedule.`**
+* **Verification:** Both selections shown in the Answer Area are **correct**. Here is why those two specific commands match the exact requirements in the prompt:
+
+
+1. **Removing unreferenced files (`VACUUM`):** Delta Lake uses Multi-Version Concurrency Control (MVCC)—when files are compacted, updated, or deleted, the old Parquet files remain on disk in OneLake to support time travel until **`VACUUM`** removes files older than the retention threshold (default: 7 days / 168 hours).
+2. **Combining small files to a 1 GB target size (`OPTIMIZE`):** Rapid 25 KB IoT micro-batches create the classic "small file problem" (~400,000 tiny files per day at 10 GB/day), causing severe metadata and file-open latency during queries. Running **`OPTIMIZE`** bin-packs small Parquet files into large files targeting **1 GB** (and applies V-Order in Fabric). Crucially, `autoCompact` targets much smaller file sizes (~128 MB) rather than **1 GB**, making scheduled **`OPTIMIZE`** the exact mechanism required to hit the **1 GB per file** target.
+
+
+
+---
+
+### 3. Official Microsoft Justification
+
+* **Delta Lake Table Maintenance in Microsoft Fabric (Prepare Data / Optimize Data Storage Domain):**
+1. **Bin-Packing Small Files to 1 GB (`Run the OPTIMIZE command on a schedule.`):**
+* In Microsoft Fabric, the **`OPTIMIZE`** command (run via Spark SQL `OPTIMIZE <table_name>` or Lakehouse **Table maintenance** UI/scheduled jobs) coalesces small Parquet files into larger files with a default target size of **1 GB** (controlled via `spark.databricks.delta.optimize.maxFileSize`) and applies **V-Order** optimization.
+* For high-frequency IoT ingestion (~25 KB batches), scheduling `OPTIMIZE` dramatically reduces file count, `_delta_log` overhead, and query scan time.
+
+
+2. **Purging Stale Data Files (`Run the VACUUM command on a schedule.`):**
+* Because `OPTIMIZE` creates new 1 GB compacted files and marks the old 25 KB files as removed in the `_delta_log` without deleting them physically, storage accumulates obsolete files over time.
+* Running **`VACUUM`** on a schedule physically deletes data files that are no longer referenced by the current Delta table version and exceed the retention period (default 7 days / `RETAIN 168 HOURS`), reclaiming OneLake storage. *(Note: Delta transaction log JSON/checkpoint retention is governed by `delta.logRetentionDuration`, while `VACUUM` cleans up the unreferenced data files.)*
+
+
+
+
+
+---
+
+### 4. Distractor Analysis (Why Others Are Wrong)
+
+* **`Set the autoCompact table setting.` / `Set the autoCompact SparkSession setting.`:** Auto-compaction runs lightweight compaction right after a write completes, targeting a much smaller file size (~128 MB by default) rather than the **1 GB** target size specified in the prompt, and adds latency to every 25 KB streaming/micro-batch append.
+* **`Set the optimizeWrite table setting.`:** `optimizeWrite` dynamically optimizes partition sizes *during* a single write operation (reducing the number of files written per batch), which helps when a single job writes across many partitions, but it **cannot** merge separate 25 KB files across thousands of independent micro-batch appends into 1 GB files—and it is already enabled by default in Fabric Spark.
+* **`Set the parallelDelete SparkSession setting.`:** `spark.databricks.delta.vacuum.parallelDelete.enabled` only parallelizes file listing/deletion *while* `VACUUM` runs—setting it alone does nothing unless `VACUUM` is actually executed.
+
+---
+
+### 5. Delta Lake Maintenance Commands & Settings Quick Reference (DP-600)
+
+| Command / Property | Primary Function | Target File Size / Behavior |
+| --- | --- | --- |
+| **`OPTIMIZE` (Scheduled)** | Bin-packs existing small Parquet files into large files + applies V-Order | **~1 GB per file** (default Fabric target) |
+| **`VACUUM` (Scheduled)** | Physically deletes unreferenced Parquet files older than retention threshold | Default retention: **7 days (168 hours)** |
+| **`autoCompact`** | Automatic post-write compaction of small files | **~128 MB** (smaller than full `OPTIMIZE`) |
+| **`optimizeWrite`** | Coalesces partitions in memory *before* writing files in a single write job | Enabled by default in Fabric; does not merge across separate appends |
+
+---
+
+### 6. Exam Keyword / Trap Alert
+
+* **Trigger Phrases:** *"25 KB"* micro-batches + *"remove the files that are no longer used"* + *"combine small files into larger files with a target size of 1 GB per file"*.
+* **Delta Maintenance Rule on DP-600:**
+* **Remove unused/stale files** $\rightarrow$ **`Run the VACUUM command on a schedule.`**
+* **Combine small files to a 1 GB target** $\rightarrow$ **`Run the OPTIMIZE command on a schedule.`** (do not pick `autoCompact`, which targets ~128 MB).
+
 Yes, that is the exact operational workflow. In a streaming or high-frequency IoT scenario, **fast ingestion** and **file optimization** are decoupled into two separate stages so that incoming sensor writes are never slowed down by heavy file-rewriting work.
 
 ---
