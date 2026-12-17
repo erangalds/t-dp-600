@@ -15064,7 +15064,7 @@ Weatherdata
 
 ## Q195
 
-[alt text](/question-images/q151-200/195.png)
+![Q195](/question-images/q151-200/195.png)
 
 
 ## Q196
