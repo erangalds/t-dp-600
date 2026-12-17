@@ -9174,7 +9174,7 @@ If you want to check whether a **scalar** expression or column value is empty (`
 * **`ISBLANK ( <scalar> )`** $\rightarrow$ Checks if a **scalar value / measure / column cell** is **`BLANK()`**.
 
 
-## Q
+## Q108
 
 ![Q108](/question-images/q101-150/108.png)
 
@@ -9302,6 +9302,40 @@ Method 2: NOT ISEMPTY ( RELATEDTABLE ( 'Order Item' ) )
 | **Storage Engine Pattern** | Full aggregation (`COUNT`) + comparison in Formula Engine | Semi-join / `EXISTS` bitmap probe in Storage Engine |
 | **Output Returned** | `Contoso Retail`, `Fabrikam Corp` | `Contoso Retail`, `Fabrikam Corp` *(identical)* |
 |
+
+
+Yes—**in most standard star-schema models, `NOT ISEMPTY ( RELATEDTABLE ( 'Order Item' ) )` works as a valid replacement**, because `RELATEDTABLE ( 'Order Item' )` is essentially syntactic sugar for `CALCULATETABLE ( 'Order Item' )` when traversing an active one-to-many relationship from the "one" side (`Customer`) to the "many" side (`'Order Item'`).
+
+However, there is a subtle semantic difference between the two that matters in DAX and on DP-600:
+
+### 1. Why They Usually Produce the Exact Same Result
+
+When `Customer` (1) has an active relationship to `'Order Item'` (*)—either directly or through an intermediate `Orders` table (`Customer` 1 $\rightarrow$ * `Orders` 1 $\rightarrow$ * `'Order Item'`):
+
+* `RELATEDTABLE ( 'Order Item' )` automatically triggers **context transition** on the current `Customer[Customer Name]` row and follows the active relationship chain to return all matching rows in `'Order Item'`.
+* `CALCULATETABLE ( 'Order Item' )` also triggers **context transition** on the current `Customer[Customer Name]` row and propagates that filter across all active relationships to `'Order Item'`.
+* In both cases, `NOT ISEMPTY ( ... )` performs the exact same short-circuit existence check (`EXISTS`), stopping as soon as it finds one matching row.
+
+---
+
+### 2. Where `CALCULATETABLE` Differs from `RELATEDTABLE`
+
+Even though `RELATEDTABLE(T)` is documented by Microsoft as an alias for `CALCULATETABLE(T)`, there are three practical differences to keep in mind:
+
+| Scenario | `CALCULATETABLE ( 'Order Item' )` | `RELATEDTABLE ( 'Order Item' )` |
+| --- | --- | --- |
+| **Standard 1-to-* active relationship (`Customer` $\rightarrow$ `'Order Item'`)** | Works identically | Works identically |
+| **Chained 1-to-* relationships (`Customer` $\rightarrow$ `Orders` $\rightarrow$ `'Order Item'`)** | Works identically | Works identically (traverses multi-hop "one-to-many" chains) |
+| **Many-to-Many or Bi-Directional relationships (`Customer` * $\leftrightarrow$ * `'Order Item'`)** | **Works** (propagates any active filter context regardless of relationship cardinality) | **Fails with a syntax/semantic error** (`RELATEDTABLE` requires the target table to be on the "many" side of a regular 1-to-* relationship chain) |
+| **External filter context on `Customer` (e.g., `Customer[Country] = "US"`)** | Preserves all outer filters on `Customer` | Preserves all outer filters on `Customer` |
+| **Usage outside a row context** | Works anywhere (even without a row context) | Requires an active row context (valid here because `FILTER` creates a row context) |
+
+---
+
+### 3. Practical & Exam Takeaway
+
+* **In your own DAX queries:** Both `NOT ISEMPTY ( CALCULATETABLE ( 'Order Item' ) )` and `NOT ISEMPTY ( RELATEDTABLE ( 'Order Item' ) )` are idiomatic and fast on a standard star schema, though **`CALCULATETABLE` is slightly more resilient** because it does not break if the underlying relationship is ever changed to many-to-many.
+* **On the DP-600 exam:** If Microsoft's "series of questions" presents **`NOT ISEMPTY ( RELATEDTABLE ( 'Order Item' ) )`** as another variant of Question 108, **Yes**—it is also a valid optimization (assuming the standard `Customer` 1-to-* `'Order Item'` model), whereas **`NOT ISEMPTY ( 'Order Item' )`** (without `CALCULATETABLE` or `RELATEDTABLE`) is **No** because it omits context transition.
 
 
 ## Q109
@@ -10976,7 +11010,7 @@ A healthcare or financial organization wants fast self-service BI for marketing 
 
 ## Q137
 
-![Q137](image.png)
+![Q137](/question-images/q101-150/137.png)
 
 ### 1. Extracted Question Summary
 
@@ -11994,6 +12028,8 @@ GROUP BY s.OrderDate
 
 
 ## Q153
+
+![Q153](/question-images//q151-200/153.png)
 
 ### 1. Extracted Question Summary
 
@@ -13108,7 +13144,7 @@ ADDCOLUMNS(
 
 ## Q166
 
-![Q167](/question-images/q151-200/167.png)
+![Q167](/question-images/q151-200/166.png)
 
 ### 1. Extracted Question Summary
 
